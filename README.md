@@ -42,6 +42,13 @@ Then reload Obsidian and enable **Daily Vault Dashboard** from Community Plugins
 - Adds template routes for fleeting, working, evergreen, and project note bodies.
 - Adds `Daily Dashboard: Undo Last Plugin Action` for metadata fixes, source links, and MOC additions.
 - Adds `Daily Dashboard: Route Source Intelligently`.
+- Adds Daily Review mode for created-today notes, stale captures, source decisions, and possible duplicate notes.
+- Escalates untriaged fleeting notes after 20 days by default.
+- Adds project attention scores with concrete reasons in Project Cockpit.
+- Adds rules-based routing suggestions via `Where Should This Go?`.
+- Adds capture intent modes for thoughts, questions, project ideas, observations, tasks, and quotes.
+- Adds possible note collision detection and conservative note merge support.
+- Adds weekly vault digest generation.
 
 ## Commands
 
@@ -52,10 +59,13 @@ Then reload Obsidian and enable **Daily Vault Dashboard** from Community Plugins
 - `Daily Dashboard: Promote Working Note To Evergreen`
 - `Daily Dashboard: Link Source To Existing Note`
 - `Daily Dashboard: Show Unprocessed / Unconnected Sources`
+- `Daily Dashboard: Show Daily Review`
 - `Daily Dashboard: Show New Clipper Captures`
 - `Daily Dashboard: Show Metadata Doctor`
 - `Daily Dashboard: Show Project Cockpit`
 - `Daily Dashboard: Show MOC Suggestions`
+- `Daily Dashboard: Show Routing Suggestions`
+- `Daily Dashboard: Show Note Collisions`
 - `Daily Dashboard: Route Source Intelligently`
 - `Daily Dashboard: Attach Current Note To Project`
 - `Daily Dashboard: Promote Fleeting Note To Working Note`
@@ -65,6 +75,7 @@ Then reload Obsidian and enable **Daily Vault Dashboard** from Community Plugins
 - `Daily Dashboard: Undo Last Route`
 - `Daily Dashboard: Undo Last Plugin Action`
 - `Daily Dashboard: Create Missing Route Folders`
+- `Daily Dashboard: Create Weekly Digest`
 - `Daily Dashboard: Open Obsidian Clipper Handoff`
 
 ## Source-Specific Routing
@@ -84,14 +95,9 @@ Current defaults:
 ```yaml
 type: fleeting
 status: untriaged
+capture_intent: thought
 created:
 project:
 area:
 tags: []
 ```
-
-## Likely Next Steps
-
-- Add deeper MOC creation workflows.
-- Expand undo coverage for creates and promotions.
-- Add tests/linting if the plugin grows beyond a single-file build.

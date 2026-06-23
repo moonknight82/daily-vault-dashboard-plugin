@@ -35,6 +35,7 @@ const DEFAULT_ROUTES = {
   "template:working-note": "",
   "template:evergreen": "Templates/Kepano_Templates/Evergreen Template.md",
   "template:project": "Templates/Kepano_Templates/Project Template.md",
+  digests: "00.Inbox/Digests",
   archive: "04.Archive"
 };
 
@@ -43,7 +44,35 @@ const DEFAULT_SETTINGS = {
   openOnStartup: false,
   actionLog: [],
   maxActionLogEntries: 100,
-  metadataDoctorInboxAgeDays: 14
+  metadataDoctorInboxAgeDays: 20,
+  staleCaptureAgeDays: 20
+};
+
+const CAPTURE_INTENTS = {
+  thought: {
+    label: "Thought",
+    prompt: "Stray thought, observation, or remember-this-later fragment..."
+  },
+  question: {
+    label: "Question",
+    prompt: "A question you want to investigate later..."
+  },
+  "project-idea": {
+    label: "Project Idea",
+    prompt: "A possible project, experiment, article, workflow, or build..."
+  },
+  observation: {
+    label: "Observation",
+    prompt: "Something noticed in the world, a pattern, or a tiny signal..."
+  },
+  task: {
+    label: "Task",
+    prompt: "A task or next action to decide on later..."
+  },
+  quote: {
+    label: "Quote",
+    prompt: "A quote, excerpt, or line worth preserving..."
+  }
 };
 
 module.exports = class DailyVaultDashboardPlugin extends Plugin {
@@ -111,6 +140,12 @@ module.exports = class DailyVaultDashboardPlugin extends Plugin {
     });
 
     this.addCommand({
+      id: "show-daily-review",
+      name: "Daily Dashboard: Show Daily Review",
+      callback: () => new DailyReviewModal(this.app, this).open()
+    });
+
+    this.addCommand({
       id: "link-source-to-existing-note",
       name: "Daily Dashboard: Link Source To Existing Note",
       checkCallback: (checking) => {
@@ -154,6 +189,18 @@ module.exports = class DailyVaultDashboardPlugin extends Plugin {
       id: "show-moc-suggestions",
       name: "Daily Dashboard: Show MOC Suggestions",
       callback: () => new MocSuggestionsModal(this.app, this).open()
+    });
+
+    this.addCommand({
+      id: "show-routing-suggestions",
+      name: "Daily Dashboard: Show Routing Suggestions",
+      callback: () => new RoutingSuggestionsModal(this.app, this).open()
+    });
+
+    this.addCommand({
+      id: "show-note-collisions",
+      name: "Daily Dashboard: Show Note Collisions",
+      callback: () => new NoteCollisionsModal(this.app, this).open()
     });
 
     this.addCommand({
@@ -222,6 +269,15 @@ module.exports = class DailyVaultDashboardPlugin extends Plugin {
       id: "create-missing-route-folders",
       name: "Daily Dashboard: Create Missing Route Folders",
       callback: () => this.createMissingRouteFolders()
+    });
+
+    this.addCommand({
+      id: "create-weekly-digest",
+      name: "Daily Dashboard: Create Weekly Digest",
+      callback: async () => {
+        const file = await this.createWeeklyDigest();
+        if (file) await this.app.workspace.getLeaf(false).openFile(file);
+      }
     });
 
     this.addCommand({
@@ -419,7 +475,7 @@ module.exports = class DailyVaultDashboardPlugin extends Plugin {
         await this.undoRouteAction(action);
       } else if (action.action === "update-frontmatter" || action.action === "append-section") {
         await this.undoFrontmatterOrBodyAction(action);
-      } else if (action.action === "link-source" || action.action === "update-moc") {
+      } else if (action.action === "link-source" || action.action === "update-moc" || action.action === "merge-note") {
         await this.undoBodySnapshotAction(action);
       } else {
         new Notice("That action type is not undoable yet.");
@@ -442,7 +498,7 @@ module.exports = class DailyVaultDashboardPlugin extends Plugin {
   }
 
   canUndoAction(action) {
-    return ["route", "update-frontmatter", "append-section", "link-source", "update-moc"].includes(action.action);
+    return ["route", "update-frontmatter", "append-section", "link-source", "update-moc", "merge-note"].includes(action.action);
   }
 
   async undoRouteAction(action) {
@@ -499,11 +555,12 @@ module.exports = class DailyVaultDashboardPlugin extends Plugin {
     return interpolateTemplate(template || fallback, replacements).trim();
   }
 
-  async createFleetingNote({ title, body, project, area }) {
+  async createFleetingNote({ title, body, project, area, intent }) {
     const created = new Date();
     const date = formatDate(created);
     const time = formatTime(created);
     const safeTitle = sanitizeFileName(title || firstMeaningfulLine(body) || "Fleeting Note");
+    const captureIntent = CAPTURE_INTENTS[intent] ? intent : "thought";
     const folder = this.getRoute("fleeting");
     if (!(await this.ensureFolderForAction(folder, "Quick Capture"))) return null;
 
@@ -520,11 +577,16 @@ module.exports = class DailyVaultDashboardPlugin extends Plugin {
       "---",
       "type: fleeting",
       "status: untriaged",
+      `capture_intent: ${quoteYaml(captureIntent)}`,
       `created: ${created.toISOString()}`,
       `project: ${project ? quoteYaml(project) : ""}`,
       `area: ${area ? quoteYaml(area) : ""}`,
       "tags: []",
       "---",
+      "",
+      `# ${safeTitle}`,
+      "",
+      `Intent: ${CAPTURE_INTENTS[captureIntent].label}`,
       "",
       bodyTemplate || body.trim(),
       ""
@@ -539,6 +601,21 @@ module.exports = class DailyVaultDashboardPlugin extends Plugin {
     });
     new Notice("Fleeting note captured.");
     return file;
+  }
+
+  getPotentialCollisionsForTitle(title, limit = 5) {
+    const normalized = normalizeTitleForComparison(title);
+    if (!normalized || normalized.length < 4) return [];
+
+    return this.app.vault.getMarkdownFiles()
+      .filter((file) => !isPathInFolder(file.path, this.getRoute("archive")))
+      .map((file) => ({
+        file,
+        score: titleSimilarity(normalized, file.basename)
+      }))
+      .filter((match) => match.score >= 0.62)
+      .sort((a, b) => b.score - a.score || a.file.path.localeCompare(b.file.path))
+      .slice(0, limit);
   }
 
   async nextAvailablePath(path) {
@@ -572,8 +649,16 @@ module.exports = class DailyVaultDashboardPlugin extends Plugin {
     });
 
     const mocSuggestions = this.getMocSuggestions(rows);
+    const routingSuggestions = this.getRoutingSuggestions(rows);
+    const noteCollisions = this.getNoteCollisions(rows);
+    const staleCaptureAgeDays = this.settings.staleCaptureAgeDays || DEFAULT_SETTINGS.staleCaptureAgeDays;
+    const staleCaptures = rows
+      .filter((row) => this.isFleetingFile(row.file))
+      .filter((row) => !["processed", "archived", "routed", "promoted"].includes(row.fm.status))
+      .filter((row) => ageInDays(row.stat.ctime) >= staleCaptureAgeDays || ageInDays(row.stat.mtime) >= staleCaptureAgeDays)
+      .sort(byModifiedAsc);
 
-    return {
+    const data = {
       all: rows,
       inbox: rows
         .filter((row) => isPathInFolder(row.file.path, inboxFolder))
@@ -603,8 +688,85 @@ module.exports = class DailyVaultDashboardPlugin extends Plugin {
       metadataIssues: metadataIssues
         .sort(byModifiedDesc),
       mocSuggestions: mocSuggestions
-        .sort(byModifiedDesc)
+        .sort(byModifiedDesc),
+      routingSuggestions,
+      noteCollisions,
+      staleCaptures
     };
+
+    data.dailyReviewItems = this.getDailyReviewItems(data);
+    return data;
+  }
+
+  getDailyReviewItems(data) {
+    const items = [];
+
+    for (const row of data.createdToday.slice(0, 6)) {
+      items.push({
+        id: `created:${row.file.path}`,
+        kind: "created",
+        label: "Created today",
+        message: "Decide whether this needs routing, promotion, or nothing.",
+        row,
+        file: row.file,
+        stat: row.stat
+      });
+    }
+
+    for (const row of data.untriaged.slice(0, 8)) {
+      items.push({
+        id: `triage:${row.file.path}`,
+        kind: "triage",
+        label: this.staleCaptureLabel(row),
+        message: "Fleeting note still needs a decision.",
+        row,
+        file: row.file,
+        stat: row.stat
+      });
+    }
+
+    for (const row of data.unprocessedSources.slice(0, 6)) {
+      items.push({
+        id: `source:${row.file.path}`,
+        kind: "source",
+        label: "Source queue",
+        message: this.sourceConnectedToNotes(row.file) ? "Source is connected but not processed." : "Source is not connected to notes yet.",
+        row,
+        file: row.file,
+        stat: row.stat
+      });
+    }
+
+    for (const collision of data.noteCollisions.slice(0, 4)) {
+      items.push({
+        id: collision.id,
+        kind: "collision",
+        label: "Possible duplicate",
+        message: collision.message,
+        collision,
+        file: collision.file,
+        stat: collision.stat
+      });
+    }
+
+    const seen = new Set();
+    return items
+      .filter((item) => {
+        const key = item.kind === "collision" ? item.id : item.file.path;
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      })
+      .sort((a, b) => b.stat.mtime - a.stat.mtime)
+      .slice(0, 18);
+  }
+
+  staleCaptureLabel(row) {
+    const age = Math.floor(Math.max(ageInDays(row.stat.ctime), ageInDays(row.stat.mtime)));
+    const threshold = this.settings.staleCaptureAgeDays || DEFAULT_SETTINGS.staleCaptureAgeDays;
+    if (age >= threshold) return `Stale capture (${age}d)`;
+    if (age >= Math.max(1, threshold - 5)) return `Aging capture (${age}d)`;
+    return "Needs triage";
   }
 
   getMetadataIssuesForRow(row, tagRegistry = new Set()) {
@@ -786,6 +948,159 @@ module.exports = class DailyVaultDashboardPlugin extends Plugin {
     return suggestions;
   }
 
+  getRoutingSuggestions(rows) {
+    const suggestions = [];
+    const projectFolders = this.getProjectFolders();
+
+    for (const row of rows) {
+      const fm = row.fm || {};
+      if (["processed", "archived", "routed", "promoted"].includes(fm.status)) continue;
+      if (row.file.path.includes("/Templates/")) continue;
+
+      const route = this.suggestRouteForRow(row, projectFolders);
+      if (!route) continue;
+
+      suggestions.push({
+        id: `route:${row.file.path}:${route.targetKind}:${route.targetName || ""}`,
+        file: row.file,
+        row,
+        stat: row.stat,
+        targetKind: route.targetKind,
+        targetName: route.targetName || "",
+        typeValue: route.typeValue,
+        statusValue: route.statusValue,
+        score: route.score,
+        reason: route.reason,
+        message: `${capitalize(route.targetKind)}${route.targetName ? ` / ${route.targetName}` : ""}: ${route.reason}`
+      });
+    }
+
+    return suggestions
+      .sort((a, b) => b.score - a.score || b.stat.mtime - a.stat.mtime)
+      .slice(0, 80);
+  }
+
+  suggestRouteForRow(row, projectFolders = this.getProjectFolders()) {
+    const fm = row.fm || {};
+    const text = [row.file.basename, row.file.path, fm.title, fm.project, fm.area, fm.source, fm.url, fm.URL, fm.source_type]
+      .flat()
+      .filter(Boolean)
+      .join(" ")
+      .toLowerCase();
+
+    if (this.isSourceFile(row.file) || looksLikeUrl(fm.source) || looksLikeUrl(fm.url) || looksLikeUrl(fm.URL)) {
+      const routeKey = this.inferSourceRouteKeyForFile(row.file);
+      const targetFolder = this.getRoute(routeKey);
+      return {
+        targetKind: "source",
+        targetName: sourceFolderRelativeName(this.getRoute("sources"), targetFolder),
+        typeValue: "source",
+        statusValue: fm.status || "unprocessed",
+        score: 90,
+        reason: `source metadata points to ${sourceFolderRelativeName(this.getRoute("sources"), targetFolder) || "Sources"}`
+      };
+    }
+
+    const explicitProject = projectFolders.find((folder) => valueMentionsProject(fm.project, folder.name, `[[${folder.name}]]`));
+    if (explicitProject) {
+      return {
+        targetKind: "project",
+        targetName: explicitProject.name,
+        typeValue: fm.type || "project-note",
+        statusValue: fm.status || "active",
+        score: 88,
+        reason: "frontmatter already names this project"
+      };
+    }
+
+    const titleProject = projectFolders.find((folder) => text.includes(folder.name.toLowerCase()));
+    if (titleProject) {
+      return {
+        targetKind: "project",
+        targetName: titleProject.name,
+        typeValue: fm.type || "project-note",
+        statusValue: fm.status || "active",
+        score: 74,
+        reason: "title or path matches a project folder"
+      };
+    }
+
+    if (this.isFleetingFile(row.file)) {
+      return {
+        targetKind: "working-note",
+        targetName: "",
+        typeValue: "working-note",
+        statusValue: "working",
+        score: 45,
+        reason: "untriaged fleeting note can become a working note"
+      };
+    }
+
+    if (!fm.type && isPathInFolder(row.file.path, this.getRoute("inbox"))) {
+      return {
+        targetKind: "working-note",
+        targetName: "",
+        typeValue: "working-note",
+        statusValue: "working",
+        score: 38,
+        reason: "inbox note has no type yet"
+      };
+    }
+
+    return null;
+  }
+
+  getNoteCollisions(rows) {
+    const candidates = rows
+      .filter((row) => !isPathInFolder(row.file.path, this.getRoute("archive")))
+      .filter((row) => !row.file.path.includes("/Templates/"))
+      .map((row) => ({
+        row,
+        tokens: titleTokens(row.file.basename)
+      }))
+      .filter((entry) => entry.tokens.length);
+    const pairs = new Map();
+    const collisions = [];
+
+    const tokenIndex = new Map();
+    for (const entry of candidates) {
+      for (const token of entry.tokens) {
+        const bucket = tokenIndex.get(token) || [];
+        bucket.push(entry.row);
+        tokenIndex.set(token, bucket);
+      }
+    }
+
+    for (const bucket of tokenIndex.values()) {
+      for (let i = 0; i < bucket.length; i += 1) {
+        for (let j = i + 1; j < bucket.length; j += 1) {
+          const left = bucket[i];
+          const right = bucket[j];
+          const key = [left.file.path, right.file.path].sort().join("::");
+          if (!pairs.has(key)) pairs.set(key, [left, right]);
+        }
+      }
+    }
+
+    for (const [left, right] of pairs.values()) {
+        const similarity = titleSimilarity(left.file.basename, right.file.basename);
+        if (similarity < 0.72) continue;
+
+        collisions.push({
+          id: `collision:${left.file.path}:${right.file.path}`,
+          file: left.file,
+          otherFile: right.file,
+          stat: left.stat.mtime > right.stat.mtime ? left.stat : right.stat,
+          score: Math.round(similarity * 100),
+          message: `${left.file.basename} may overlap with ${right.file.basename} (${Math.round(similarity * 100)}% title match)`
+        });
+    }
+
+    return collisions
+      .sort((a, b) => b.score - a.score || b.stat.mtime - a.stat.mtime)
+      .slice(0, 80);
+  }
+
   isMocFile(file) {
     const fm = this.getFrontmatter(file);
     return fm.type === "moc" || isPathInFolder(file.path, this.getRoute("mocs")) || /\bMOC\b/i.test(file.basename);
@@ -907,6 +1222,21 @@ module.exports = class DailyVaultDashboardPlugin extends Plugin {
       const recentNotes = allProjectNotes.slice().sort((a, b) => b.stat.mtime - a.stat.mtime).slice(0, 5);
       const latestMtime = allProjectNotes.reduce((latest, file) => Math.max(latest, file.stat.mtime), homeFile ? homeFile.stat.mtime : 0);
       const taskInfo = await this.getOpenTaskInfo(allProjectNotes.slice().sort((a, b) => b.stat.mtime - a.stat.mtime).slice(0, 20));
+      const sourceRows = relatedSources.map((file) => ({
+        file,
+        fm: this.getFrontmatter(file),
+        stat: file.stat,
+        cache: this.app.metadataCache.getFileCache(file) || {}
+      }));
+      const openSourceCount = sourceRows.filter((row) => this.sourceNeedsAttention(row)).length;
+      const attention = this.getProjectAttention({
+        homeFile,
+        latestMtime,
+        nextAction: taskInfo.nextAction,
+        openTaskCount: taskInfo.count,
+        openSourceCount,
+        noteCount: allProjectNotes.length
+      });
 
       summaries.push({
         folder,
@@ -915,15 +1245,57 @@ module.exports = class DailyVaultDashboardPlugin extends Plugin {
         projectLink,
         noteCount: allProjectNotes.length,
         relatedSourceCount: relatedSources.length,
+        openSourceCount,
         recentNotes,
         openTaskCount: taskInfo.count,
         nextAction: taskInfo.nextAction,
+        attentionScore: attention.score,
+        attentionReasons: attention.reasons,
         latestMtime,
         stalled: ageInDays(latestMtime) > 30
       });
     }
 
-    return summaries.sort((a, b) => b.latestMtime - a.latestMtime);
+    return summaries.sort((a, b) => b.attentionScore - a.attentionScore || b.latestMtime - a.latestMtime);
+  }
+
+  getProjectAttention(summary) {
+    let score = 0;
+    const reasons = [];
+    const daysIdle = summary.latestMtime ? Math.floor(ageInDays(summary.latestMtime)) : 999;
+
+    if (!summary.homeFile) {
+      score += 35;
+      reasons.push("missing project home note");
+    }
+
+    if (!summary.nextAction) {
+      score += 25;
+      reasons.push("missing next action");
+    }
+
+    if (daysIdle > 30) {
+      score += 25;
+      reasons.push(`no edits in ${daysIdle} days`);
+    } else if (daysIdle > 14) {
+      score += 12;
+      reasons.push(`quiet for ${daysIdle} days`);
+    }
+
+    if (summary.openSourceCount) {
+      score += Math.min(20, summary.openSourceCount * 5);
+      reasons.push(`${summary.openSourceCount} source${summary.openSourceCount === 1 ? "" : "s"} need attention`);
+    }
+
+    if (summary.openTaskCount > 8) {
+      score += 10;
+      reasons.push(`${summary.openTaskCount} open tasks`);
+    }
+
+    return {
+      score: Math.min(100, score),
+      reasons: reasons.length ? reasons : ["healthy"]
+    };
   }
 
   async getOpenTaskInfo(files) {
@@ -1384,6 +1756,63 @@ module.exports = class DailyVaultDashboardPlugin extends Plugin {
     new Notice("Source linked to existing note.");
   }
 
+  async mergeNoteIntoNote(sourceFile, targetFile) {
+    if (sourceFile.path === targetFile.path) {
+      new Notice("Choose two different notes to merge.");
+      return null;
+    }
+
+    const confirmed = await confirmModal(this.app, {
+      title: "Merge Notes?",
+      message: `Append ${sourceFile.basename} into ${targetFile.basename} and mark the source note as merged? No content will be deleted.`,
+      confirmText: "Merge Notes"
+    });
+    if (!confirmed) return null;
+
+    const sourceBefore = this.getFrontmatter(sourceFile);
+    const targetBefore = this.getFrontmatter(targetFile);
+    const sourceBodyBefore = await this.app.vault.read(sourceFile);
+    const targetBodyBefore = await this.app.vault.read(targetFile);
+    const sourceLink = obsidianLink(sourceFile);
+    const targetLink = obsidianLink(targetFile);
+    const sourceBody = stripFrontmatter(sourceBodyBefore).trim();
+
+    const mergedBlock = [
+      "",
+      `## Merged From ${sourceLink}`,
+      "",
+      sourceBody || "_No body content._",
+      ""
+    ].join("\n");
+    const separator = targetBodyBefore.endsWith("\n") ? "" : "\n";
+    await this.app.vault.modify(targetFile, `${targetBodyBefore}${separator}${mergedBlock}`);
+    await this.upsertFrontmatter(sourceFile, {
+      status: "merged",
+      merged_into: targetLink
+    });
+
+    await this.logAction({
+      action: "merge-note",
+      command: "Merge Note Into Existing Note",
+      sourcePath: sourceFile.path,
+      destinationPath: targetFile.path,
+      linksAdded: [sourceLink, targetLink],
+      bodySnapshotsBefore: {
+        [sourceFile.path]: sourceBodyBefore,
+        [targetFile.path]: targetBodyBefore
+      },
+      frontmatterSnapshotsBefore: {
+        [sourceFile.path]: sourceBefore,
+        [targetFile.path]: targetBefore
+      },
+      frontmatterAfter: this.getFrontmatter(sourceFile),
+      targetFrontmatterAfter: this.getFrontmatter(targetFile)
+    });
+
+    new Notice("Notes merged.");
+    return targetFile;
+  }
+
   async appendLineIfMissing(file, needle, block) {
     const current = await this.app.vault.read(file);
     if (current.includes(needle)) return;
@@ -1526,6 +1955,88 @@ module.exports = class DailyVaultDashboardPlugin extends Plugin {
     return this.routeFile(file, "source", targetName, "source", this.getFrontmatter(file).status || "unprocessed", { source_type: sourceType });
   }
 
+  async applyRoutingSuggestion(suggestion) {
+    const file = this.app.vault.getAbstractFileByPath(suggestion.file.path);
+    if (!(file instanceof TFile)) {
+      new Notice("Suggested file was not found.");
+      return null;
+    }
+
+    if (suggestion.targetKind === "source") {
+      return this.routeSourceIntelligently(file);
+    }
+
+    return this.routeFile(
+      file,
+      suggestion.targetKind,
+      suggestion.targetName || "",
+      suggestion.typeValue || defaultTypeFor(suggestion.targetKind),
+      suggestion.statusValue || "active"
+    );
+  }
+
+  async createWeeklyDigest() {
+    const data = await this.listDashboardData();
+    const now = new Date();
+    const date = formatDate(now);
+    const folder = this.getRoute("digests");
+    if (!(await this.ensureFolderForAction(folder, "Create Weekly Digest"))) return null;
+
+    const path = await this.nextAvailablePath(normalizePath(`${folder}/${date} Weekly Vault Digest.md`));
+    const content = [
+      "---",
+      "type: digest",
+      "status: active",
+      `created: ${now.toISOString()}`,
+      "tags:",
+      "  - vault/digest",
+      "---",
+      "",
+      `# Weekly Vault Digest - ${date}`,
+      "",
+      "## Counts",
+      "",
+      `- Untriaged fleeting notes: ${data.untriaged.length}`,
+      `- Stale captures: ${data.staleCaptures.length}`,
+      `- Source queue: ${data.unprocessedSources.length}`,
+      `- Metadata issues: ${data.metadataIssues.length}`,
+      `- Routing suggestions: ${data.routingSuggestions.length}`,
+      `- Possible note collisions: ${data.noteCollisions.length}`,
+      `- MOC suggestions: ${data.mocSuggestions.length}`,
+      "",
+      "## Captures To Decide",
+      "",
+      markdownLinks(data.untriaged.slice(0, 20).map((row) => row.file)),
+      "",
+      "## Sources To Process",
+      "",
+      markdownLinks(data.unprocessedSources.slice(0, 20).map((row) => row.file)),
+      "",
+      "## Project Attention",
+      "",
+      markdownProjectSummaries(await this.getProjectSummaries()),
+      "",
+      "## Routing Suggestions",
+      "",
+      data.routingSuggestions.slice(0, 20).map((suggestion) => `- ${obsidianLink(suggestion.file)} -> ${suggestion.targetKind}${suggestion.targetName ? `/${suggestion.targetName}` : ""}: ${suggestion.reason}`).join("\n") || "- None",
+      "",
+      "## Possible Note Collisions",
+      "",
+      data.noteCollisions.slice(0, 20).map((collision) => `- ${obsidianLink(collision.file)} may overlap with ${obsidianLink(collision.otherFile)} (${collision.score}%)`).join("\n") || "- None",
+      ""
+    ].join("\n");
+
+    const file = await this.app.vault.create(path, content);
+    await this.logAction({
+      action: "create-digest",
+      command: "Create Weekly Digest",
+      destinationPath: file.path,
+      frontmatterAfter: this.getFrontmatter(file)
+    });
+    new Notice("Weekly digest created.");
+    return file;
+  }
+
   openClipperHandoff() {
     const commandIds = [
       "obsidian-clipper:copy-bookmarklet-address",
@@ -1666,11 +2177,18 @@ class DailyDashboardView extends ItemView {
 
     const actions = container.createDiv("dvd-actions");
     this.createButton(actions, "Quick Capture", () => new QuickCaptureModal(this.app, this.plugin).open(), true);
+    this.createButton(actions, "Daily Review", () => new DailyReviewModal(this.app, this.plugin).open(), true);
     this.createButton(actions, "Source Queue", () => new SourcePipelineModal(this.app, this.plugin).open());
     this.createButton(actions, "Clipper Captures", () => new ClipperCapturesModal(this.app, this.plugin).open());
     this.createButton(actions, "Metadata Doctor", () => new MetadataDoctorModal(this.app, this.plugin).open());
     this.createButton(actions, "Project Cockpit", () => new ProjectCockpitModal(this.app, this.plugin).open());
     this.createButton(actions, "MOC Suggestions", () => new MocSuggestionsModal(this.app, this.plugin).open());
+    this.createButton(actions, "Route Suggestions", () => new RoutingSuggestionsModal(this.app, this.plugin).open());
+    this.createButton(actions, "Collisions", () => new NoteCollisionsModal(this.app, this.plugin).open());
+    this.createButton(actions, "Weekly Digest", async () => {
+      const file = await this.plugin.createWeeklyDigest();
+      if (file) await this.app.workspace.getLeaf(false).openFile(file);
+    });
     this.createButton(actions, "Clipper Handoff", () => this.plugin.openClipperHandoff());
     this.createButton(actions, "Actions", () => new ActionLogModal(this.app, this.plugin).open());
     this.createButton(actions, "Undo Route", () => this.plugin.undoLastRoute());
@@ -1678,16 +2196,24 @@ class DailyDashboardView extends ItemView {
 
     const stats = container.createDiv("dvd-stats");
     this.createStat(stats, "Untriaged", data.untriaged.length);
+    this.createStat(stats, "Stale Captures", data.staleCaptures.length);
     this.createStat(stats, "Inbox", data.inbox.length);
     this.createStat(stats, "Created Today", data.createdToday.length);
     this.createStat(stats, "Source Queue", data.unprocessedSources.length);
     this.createStat(stats, "Metadata Issues", data.metadataIssues.length);
+    this.createStat(stats, "Route Ideas", data.routingSuggestions.length);
+    this.createStat(stats, "Collisions", data.noteCollisions.length);
     this.createStat(stats, "MOC Suggestions", data.mocSuggestions.length);
+
+    this.renderDailyReviewPanel(container, data.dailyReviewItems);
 
     const grid = container.createDiv("dvd-grid");
     this.renderSection(grid, "Untriaged Fleeting Notes", data.untriaged.slice(0, 8), "triage");
+    this.renderSection(grid, "Stale Captures", data.staleCaptures.slice(0, 8), "triage");
     this.renderSection(grid, "New Clipper Captures", data.clipperCaptures.slice(0, 8), "clipper");
     this.renderSection(grid, "Unprocessed / Unconnected Sources", data.unprocessedSources.slice(0, 8), "source");
+    this.renderRoutingSuggestionSection(grid, "Where Should This Go?", data.routingSuggestions.slice(0, 8));
+    this.renderCollisionSection(grid, "Possible Note Collisions", data.noteCollisions.slice(0, 8));
     this.renderSection(grid, "Recent Notes", data.recent, false);
     this.renderIssueSection(grid, "Metadata Doctor", data.metadataIssues.slice(0, 8));
     this.renderMocSuggestionSection(grid, "MOC Suggestions", data.mocSuggestions.slice(0, 8));
@@ -1707,6 +2233,30 @@ class DailyDashboardView extends ItemView {
     const card = parent.createDiv("dvd-stat");
     card.createEl("div", { cls: "dvd-stat-value", text: String(value) });
     card.createEl("div", { cls: "dvd-stat-label", text: label });
+  }
+
+  renderDailyReviewPanel(parent, items) {
+    const section = parent.createDiv("dvd-section dvd-review-panel");
+    const header = section.createDiv("dvd-section-header");
+    header.createEl("h2", { text: "Daily Review" });
+    const open = header.createEl("button", { cls: "dvd-small-button", text: "Review All" });
+    open.addEventListener("click", () => new DailyReviewModal(this.app, this.plugin).open());
+
+    if (!items.length) {
+      section.createEl("p", { cls: "dvd-empty", text: "Nothing urgent. The vault is behaving itself today." });
+      return;
+    }
+
+    const list = section.createDiv("dvd-review-list");
+    for (const item of items.slice(0, 6)) {
+      const row = list.createDiv("dvd-review-item");
+      row.createEl("span", { cls: `dvd-review-label dvd-review-${item.kind}`, text: item.label });
+      const link = row.createEl("a", { text: item.file.basename });
+      link.addEventListener("click", async () => {
+        await this.app.workspace.getLeaf(false).openFile(item.file);
+      });
+      row.createEl("span", { cls: "dvd-list-meta", text: item.message });
+    }
   }
 
   renderSection(parent, title, rows, mode) {
@@ -1840,6 +2390,74 @@ class DailyDashboardView extends ItemView {
     }
   }
 
+  renderRoutingSuggestionSection(parent, title, suggestions) {
+    const section = parent.createDiv("dvd-section");
+    section.createEl("h2", { text: title });
+
+    if (!suggestions.length) {
+      section.createEl("p", { cls: "dvd-empty", text: "No routing suggestions right now." });
+      return;
+    }
+
+    const list = section.createDiv("dvd-list");
+    for (const suggestion of suggestions) {
+      const item = list.createDiv("dvd-list-item");
+      const main = item.createDiv("dvd-list-main");
+      const link = main.createEl("a", { text: suggestion.file.basename });
+      link.addEventListener("click", async () => {
+        await this.app.workspace.getLeaf(false).openFile(suggestion.file);
+      });
+      main.createEl("div", { cls: "dvd-list-meta", text: suggestion.message });
+      main.createEl("div", { cls: "dvd-list-meta", text: suggestion.file.path });
+
+      const actions = item.createDiv("dvd-row-actions");
+      const apply = actions.createEl("button", { cls: "dvd-small-button", text: "Apply" });
+      apply.addEventListener("click", async () => {
+        await this.plugin.applyRoutingSuggestion(suggestion);
+        await this.refresh();
+      });
+      const choose = actions.createEl("button", { cls: "dvd-small-button", text: "Route" });
+      choose.addEventListener("click", () => new RouteNoteModal(this.app, this.plugin, suggestion.file, () => this.refresh()).open());
+    }
+  }
+
+  renderCollisionSection(parent, title, collisions) {
+    const section = parent.createDiv("dvd-section");
+    section.createEl("h2", { text: title });
+
+    if (!collisions.length) {
+      section.createEl("p", { cls: "dvd-empty", text: "No likely duplicates found." });
+      return;
+    }
+
+    const list = section.createDiv("dvd-list");
+    for (const collision of collisions) {
+      const item = list.createDiv("dvd-list-item");
+      const main = item.createDiv("dvd-list-main");
+      const link = main.createEl("a", { text: collision.file.basename });
+      link.addEventListener("click", async () => {
+        await this.app.workspace.getLeaf(false).openFile(collision.file);
+      });
+      main.createEl("div", { cls: "dvd-list-meta", text: collision.message });
+      main.createEl("div", { cls: "dvd-list-meta", text: collision.otherFile.path });
+
+      const actions = item.createDiv("dvd-row-actions");
+      const openFirst = actions.createEl("button", { cls: "dvd-small-button", text: "Open" });
+      openFirst.addEventListener("click", async () => {
+        await this.app.workspace.getLeaf(false).openFile(collision.file);
+      });
+      const openOther = actions.createEl("button", { cls: "dvd-small-button", text: "Compare" });
+      openOther.addEventListener("click", async () => {
+        await this.app.workspace.getLeaf(false).openFile(collision.otherFile);
+      });
+      const merge = actions.createEl("button", { cls: "dvd-small-button", text: "Merge" });
+      merge.addEventListener("click", async () => {
+        await this.plugin.mergeNoteIntoNote(collision.file, collision.otherFile);
+        await this.refresh();
+      });
+    }
+  }
+
   renderMocSuggestionSection(parent, title, suggestions) {
     const section = parent.createDiv("dvd-section");
     section.createEl("h2", { text: title });
@@ -1892,6 +2510,8 @@ class QuickCaptureModal extends Modal {
     let title = "";
     let project = "";
     let area = "";
+    let intent = "thought";
+    let bodyInput;
     const projects = this.plugin.getRoutingChoices("project");
     const areas = this.plugin.getRoutingChoices("area");
 
@@ -1899,12 +2519,45 @@ class QuickCaptureModal extends Modal {
       .setName("Optional title")
       .addText((text) => text
         .setPlaceholder("A short handle for this thought")
-        .onChange((value) => { title = value; }));
+        .onChange((value) => {
+          title = value;
+          renderCollisions();
+        }));
 
-    const bodyInput = contentEl.createEl("textarea", {
+    new Setting(contentEl)
+      .setName("Capture intent")
+      .setDesc("Used later for triage and promotion decisions.")
+      .addDropdown((dropdown) => {
+        for (const [key, config] of Object.entries(CAPTURE_INTENTS)) {
+          dropdown.addOption(key, config.label);
+        }
+        dropdown.setValue(intent);
+        dropdown.onChange((value) => {
+          intent = value;
+          if (bodyInput) bodyInput.setAttr("placeholder", CAPTURE_INTENTS[intent].prompt);
+        });
+      });
+
+    bodyInput = contentEl.createEl("textarea", {
       cls: "dvd-capture-box",
-      attr: { placeholder: "Stray thought, project idea, question, observation, remember-this-later fragment..." }
+      attr: { placeholder: CAPTURE_INTENTS[intent].prompt }
     });
+    const collisionsEl = contentEl.createDiv("dvd-collision-hint");
+    const renderCollisions = () => {
+      collisionsEl.empty();
+      const collisionTitle = title || firstMeaningfulLine(bodyInput.value || "");
+      const matches = this.plugin.getPotentialCollisionsForTitle(collisionTitle, 3);
+      if (!matches.length) return;
+
+      collisionsEl.createEl("strong", { text: "Possible existing notes" });
+      for (const match of matches) {
+        const link = collisionsEl.createEl("a", { text: `${match.file.basename} (${Math.round(match.score * 100)}%)` });
+        link.addEventListener("click", async () => {
+          await this.app.workspace.getLeaf(false).openFile(match.file);
+        });
+      }
+    };
+    bodyInput.addEventListener("input", renderCollisions);
     bodyInput.focus();
 
     new Setting(contentEl)
@@ -1943,7 +2596,7 @@ class QuickCaptureModal extends Modal {
         new Notice("Write something first.");
         return;
       }
-      const file = await this.plugin.createFleetingNote({ title, body, project, area });
+      const file = await this.plugin.createFleetingNote({ title, body, project, area, intent });
       if (!file) return;
       this.close();
       await this.app.workspace.getLeaf(false).openFile(file);
@@ -2039,6 +2692,105 @@ class RouteNoteModal extends Modal {
 
     const cancel = buttons.createEl("button", { text: "Cancel" });
     cancel.addEventListener("click", () => this.close());
+  }
+}
+
+class DailyReviewModal extends Modal {
+  constructor(app, plugin) {
+    super(app);
+    this.plugin = plugin;
+  }
+
+  async onOpen() {
+    const { contentEl } = this;
+    contentEl.empty();
+    contentEl.addClass("dvd-modal");
+    contentEl.createEl("h2", { text: "Daily Review" });
+
+    const data = await this.plugin.listDashboardData();
+    const items = data.dailyReviewItems;
+    if (!items.length) {
+      contentEl.createEl("p", { cls: "dvd-empty", text: "Nothing needs review right now." });
+      return;
+    }
+
+    const list = contentEl.createDiv("dvd-list");
+    for (const item of items) {
+      const row = item.row;
+      const card = list.createDiv("dvd-list-item");
+      const main = card.createDiv("dvd-list-main");
+      main.createEl("div", { cls: `dvd-review-label dvd-review-${item.kind}`, text: item.label });
+      const link = main.createEl("a", { text: item.file.basename });
+      link.addEventListener("click", async () => {
+        this.close();
+        await this.app.workspace.getLeaf(false).openFile(item.file);
+      });
+      main.createEl("div", { cls: "dvd-list-meta", text: item.message });
+      main.createEl("div", { cls: "dvd-list-meta", text: item.file.path });
+
+      const actions = card.createDiv("dvd-row-actions");
+      if (item.kind === "collision") {
+        const open = actions.createEl("button", { cls: "dvd-small-button", text: "Open" });
+        open.addEventListener("click", async () => {
+          this.close();
+          await this.app.workspace.getLeaf(false).openFile(item.collision.file);
+        });
+        const compare = actions.createEl("button", { cls: "dvd-small-button", text: "Compare" });
+        compare.addEventListener("click", async () => {
+          this.close();
+          await this.app.workspace.getLeaf(false).openFile(item.collision.otherFile);
+        });
+        const merge = actions.createEl("button", { cls: "dvd-small-button", text: "Merge" });
+        merge.addEventListener("click", async () => {
+          await this.plugin.mergeNoteIntoNote(item.collision.file, item.collision.otherFile);
+          await this.onOpen();
+        });
+        continue;
+      }
+
+      const route = actions.createEl("button", { cls: "dvd-small-button", text: "Route" });
+      route.addEventListener("click", () => new RouteNoteModal(this.app, this.plugin, item.file, () => this.onOpen()).open());
+
+      if (row && this.plugin.isFleetingFile(row.file)) {
+        const working = actions.createEl("button", { cls: "dvd-small-button", text: "Working" });
+        working.addEventListener("click", async () => {
+          await this.plugin.promoteFleetingToWorkingNote(row.file);
+          await this.onOpen();
+        });
+
+        const project = actions.createEl("button", { cls: "dvd-small-button", text: "Project" });
+        project.addEventListener("click", async () => {
+          await this.plugin.promoteFleetingToProjectNote(row.file);
+          await this.onOpen();
+        });
+
+        const archive = actions.createEl("button", { cls: "dvd-small-button", text: "Archive" });
+        archive.addEventListener("click", async () => {
+          await this.plugin.routeFile(row.file, "archive", "", "archived", "archived");
+          await this.onOpen();
+        });
+      }
+
+      if (row && this.plugin.isSourceFile(row.file)) {
+        const working = actions.createEl("button", { cls: "dvd-small-button", text: "Working" });
+        working.addEventListener("click", async () => {
+          await this.plugin.createWorkingNoteFromSource(row.file);
+          this.close();
+        });
+
+        const linkExisting = actions.createEl("button", { cls: "dvd-small-button", text: "Link" });
+        linkExisting.addEventListener("click", async () => {
+          await this.plugin.linkSourceToExistingNote(row.file);
+          await this.onOpen();
+        });
+
+        const processed = actions.createEl("button", { cls: "dvd-small-button", text: "Processed" });
+        processed.addEventListener("click", async () => {
+          await this.plugin.markSourceProcessed(row.file);
+          await this.onOpen();
+        });
+      }
+    }
   }
 }
 
@@ -2226,11 +2978,16 @@ class ProjectCockpitModal extends Modal {
       const item = list.createDiv("dvd-project-card");
       const header = item.createDiv("dvd-project-header");
       header.createEl("h3", { text: summary.folder.name });
+      header.createEl("span", { cls: attentionClass(summary.attentionScore), text: `attention ${summary.attentionScore}` });
       if (summary.stalled) header.createEl("span", { cls: "dvd-pill", text: "stalled" });
 
       item.createEl("div", {
         cls: "dvd-list-meta",
-        text: `status: ${summary.status} - notes: ${summary.noteCount} - open tasks: ${summary.openTaskCount} - related sources: ${summary.relatedSourceCount}`
+        text: `status: ${summary.status} - notes: ${summary.noteCount} - open tasks: ${summary.openTaskCount} - related sources: ${summary.relatedSourceCount} - open sources: ${summary.openSourceCount}`
+      });
+      item.createEl("div", {
+        cls: "dvd-list-meta",
+        text: `attention: ${summary.attentionReasons.join("; ")}`
       });
       item.createEl("div", {
         cls: "dvd-list-meta",
@@ -2339,6 +3096,112 @@ class MocSuggestionsModal extends Modal {
           await this.app.workspace.getLeaf(false).openFile(suggestion.file);
         });
       }
+    }
+  }
+}
+
+class RoutingSuggestionsModal extends Modal {
+  constructor(app, plugin) {
+    super(app);
+    this.plugin = plugin;
+  }
+
+  async onOpen() {
+    const { contentEl } = this;
+    contentEl.empty();
+    contentEl.addClass("dvd-modal");
+    contentEl.createEl("h2", { text: "Where Should This Go?" });
+
+    const data = await this.plugin.listDashboardData();
+    const suggestions = data.routingSuggestions.slice(0, 100);
+    if (!suggestions.length) {
+      contentEl.createEl("p", { cls: "dvd-empty", text: "No routing suggestions right now." });
+      return;
+    }
+
+    const grouped = groupBy(suggestions, (suggestion) => suggestion.targetKind);
+    for (const [kind, group] of Object.entries(grouped)) {
+      contentEl.createEl("h3", { text: `${capitalize(kind)} (${group.length})` });
+      const list = contentEl.createDiv("dvd-list");
+      for (const suggestion of group) {
+        const item = list.createDiv("dvd-list-item");
+        const main = item.createDiv("dvd-list-main");
+        const link = main.createEl("a", { text: suggestion.file.basename });
+        link.addEventListener("click", async () => {
+          this.close();
+          await this.app.workspace.getLeaf(false).openFile(suggestion.file);
+        });
+        main.createEl("div", { cls: "dvd-list-meta", text: suggestion.message });
+        main.createEl("div", { cls: "dvd-list-meta", text: suggestion.file.path });
+
+        const actions = item.createDiv("dvd-row-actions");
+        const apply = actions.createEl("button", { cls: "dvd-small-button", text: "Apply" });
+        apply.addEventListener("click", async () => {
+          await this.plugin.applyRoutingSuggestion(suggestion);
+          await this.onOpen();
+        });
+
+        const choose = actions.createEl("button", { cls: "dvd-small-button", text: "Route" });
+        choose.addEventListener("click", () => new RouteNoteModal(this.app, this.plugin, suggestion.file, () => this.onOpen()).open());
+      }
+    }
+  }
+}
+
+class NoteCollisionsModal extends Modal {
+  constructor(app, plugin) {
+    super(app);
+    this.plugin = plugin;
+  }
+
+  async onOpen() {
+    const { contentEl } = this;
+    contentEl.empty();
+    contentEl.addClass("dvd-modal");
+    contentEl.createEl("h2", { text: "Possible Note Collisions" });
+
+    const data = await this.plugin.listDashboardData();
+    const collisions = data.noteCollisions.slice(0, 100);
+    if (!collisions.length) {
+      contentEl.createEl("p", { cls: "dvd-empty", text: "No likely duplicate notes found." });
+      return;
+    }
+
+    const list = contentEl.createDiv("dvd-list");
+    for (const collision of collisions) {
+      const item = list.createDiv("dvd-list-item");
+      const main = item.createDiv("dvd-list-main");
+      const link = main.createEl("a", { text: collision.file.basename });
+      link.addEventListener("click", async () => {
+        this.close();
+        await this.app.workspace.getLeaf(false).openFile(collision.file);
+      });
+      const other = main.createEl("a", { text: collision.otherFile.basename });
+      other.addEventListener("click", async () => {
+        this.close();
+        await this.app.workspace.getLeaf(false).openFile(collision.otherFile);
+      });
+      main.createEl("div", { cls: "dvd-list-meta", text: collision.message });
+      main.createEl("div", { cls: "dvd-list-meta", text: `${collision.file.path} - ${collision.otherFile.path}` });
+
+      const actions = item.createDiv("dvd-row-actions");
+      const openFirst = actions.createEl("button", { cls: "dvd-small-button", text: "Open First" });
+      openFirst.addEventListener("click", async () => {
+        this.close();
+        await this.app.workspace.getLeaf(false).openFile(collision.file);
+      });
+
+      const openSecond = actions.createEl("button", { cls: "dvd-small-button", text: "Open Second" });
+      openSecond.addEventListener("click", async () => {
+        this.close();
+        await this.app.workspace.getLeaf(false).openFile(collision.otherFile);
+      });
+
+      const merge = actions.createEl("button", { cls: "dvd-small-button", text: "Merge First Into Second" });
+      merge.addEventListener("click", async () => {
+        await this.plugin.mergeNoteIntoNote(collision.file, collision.otherFile);
+        await this.onOpen();
+      });
     }
   }
 }
@@ -2609,6 +3472,7 @@ class DailyDashboardSettingTab extends PluginSettingTab {
     this.routeSetting(containerEl, "Areas", "areas");
     this.routeSetting(containerEl, "Resources", "resources");
     this.routeSetting(containerEl, "Tag registry", "tag-registry");
+    this.routeSetting(containerEl, "Digests", "digests");
     this.routeSetting(containerEl, "Archive", "archive");
 
     containerEl.createEl("h3", { text: "Templates" });
@@ -2648,6 +3512,19 @@ class DailyDashboardSettingTab extends PluginSettingTab {
           const parsed = Number.parseInt(value, 10);
           if (Number.isFinite(parsed) && parsed > 0) {
             this.plugin.settings.metadataDoctorInboxAgeDays = parsed;
+            await this.plugin.saveSettings();
+          }
+        }));
+
+    new Setting(containerEl)
+      .setName("Stale capture threshold")
+      .setDesc("Days before an untriaged fleeting note is escalated in Daily Review.")
+      .addText((text) => text
+        .setValue(String(this.plugin.settings.staleCaptureAgeDays || DEFAULT_SETTINGS.staleCaptureAgeDays))
+        .onChange(async (value) => {
+          const parsed = Number.parseInt(value, 10);
+          if (Number.isFinite(parsed) && parsed > 0) {
+            this.plugin.settings.staleCaptureAgeDays = parsed;
             await this.plugin.saveSettings();
           }
         }));
@@ -2870,6 +3747,10 @@ function byModifiedDesc(a, b) {
   return b.stat.mtime - a.stat.mtime;
 }
 
+function byModifiedAsc(a, b) {
+  return a.stat.mtime - b.stat.mtime;
+}
+
 function parentPath(path) {
   const index = path.lastIndexOf("/");
   return index === -1 ? "" : path.slice(0, index);
@@ -2886,4 +3767,60 @@ function defaultTypeFor(targetKind) {
 
 function capitalize(value) {
   return value ? value.charAt(0).toUpperCase() + value.slice(1) : "";
+}
+
+function normalizeTitleForComparison(value) {
+  return String(value || "")
+    .replace(/^\d{4}-\d{2}-\d{2}\s+\d{4}\s+-\s+/, "")
+    .replace(/\s+-\s+(working note|fleeting note)$/i, "")
+    .replace(/[^\p{L}\p{N}\s]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+}
+
+function titleTokens(value) {
+  const stopwords = new Set(["the", "a", "an", "and", "or", "of", "to", "in", "on", "for", "with", "from", "note", "notes"]);
+  return normalizeTitleForComparison(value)
+    .split(" ")
+    .filter((token) => token.length > 2 && !stopwords.has(token));
+}
+
+function titleSimilarity(left, right) {
+  const leftNorm = normalizeTitleForComparison(left);
+  const rightNorm = normalizeTitleForComparison(right);
+  if (!leftNorm || !rightNorm) return 0;
+  if (leftNorm === rightNorm) return 1;
+  if (leftNorm.includes(rightNorm) || rightNorm.includes(leftNorm)) {
+    const shorter = Math.min(leftNorm.length, rightNorm.length);
+    const longer = Math.max(leftNorm.length, rightNorm.length);
+    return Math.max(0.72, shorter / longer);
+  }
+
+  const leftTokens = new Set(titleTokens(leftNorm));
+  const rightTokens = new Set(titleTokens(rightNorm));
+  if (!leftTokens.size || !rightTokens.size) return 0;
+
+  const intersection = Array.from(leftTokens).filter((token) => rightTokens.has(token)).length;
+  const union = new Set([...leftTokens, ...rightTokens]).size;
+  return intersection / union;
+}
+
+function markdownLinks(files) {
+  if (!files.length) return "- None";
+  return files.map((file) => `- ${obsidianLink(file)}`).join("\n");
+}
+
+function markdownProjectSummaries(summaries) {
+  const focused = summaries.filter((summary) => summary.attentionScore > 0).slice(0, 12);
+  if (!focused.length) return "- No projects need obvious attention.";
+  return focused
+    .map((summary) => `- ${summary.projectLink} - attention ${summary.attentionScore}: ${summary.attentionReasons.join("; ")}`)
+    .join("\n");
+}
+
+function attentionClass(score) {
+  if (score >= 60) return "dvd-pill dvd-attention-high";
+  if (score >= 30) return "dvd-pill dvd-attention-medium";
+  return "dvd-pill dvd-attention-low";
 }
