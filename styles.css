@@ -38,6 +38,7 @@
 .dvd-button,
 .dvd-small-button {
   cursor: pointer;
+  min-height: 32px;
 }
 
 .dvd-stats {
@@ -144,25 +145,14 @@
   width: 100%;
 }
 
-@media (max-width: 520px) {
-  .dvd-list-item {
-    grid-template-columns: 1fr;
-  }
-
-  .dvd-row-actions {
-    flex-direction: row;
-    flex-wrap: wrap;
-    min-width: 0;
-  }
-
-  .dvd-small-button {
-    width: auto;
-  }
-}
-
 .dvd-modal .setting-item {
   border-top: 0;
   padding: 8px 0;
+}
+
+.dvd-modal {
+  max-height: min(72vh, 720px);
+  overflow: auto;
 }
 
 .dvd-capture-box {
@@ -182,7 +172,7 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-  max-height: 420px;
+  max-height: min(56vh, 420px);
   overflow: auto;
 }
 
@@ -190,6 +180,7 @@
   border: 1px solid var(--dvd-border);
   border-radius: 8px;
   cursor: pointer;
+  min-height: 44px;
   padding: 8px;
 }
 
@@ -243,4 +234,109 @@
   gap: 8px;
   justify-content: flex-end;
   margin-top: 14px;
+}
+
+@media (max-width: 700px) {
+  .dvd-view {
+    padding: 12px;
+  }
+
+  .dvd-header {
+    margin-bottom: 14px;
+  }
+
+  .dvd-header h1 {
+    font-size: 24px;
+    line-height: 1.15;
+  }
+
+  .dvd-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .dvd-button {
+    min-height: 44px;
+    width: 100%;
+  }
+
+  .dvd-stats,
+  .dvd-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .dvd-section {
+    padding: 10px;
+  }
+
+  .dvd-list-item {
+    grid-template-columns: 1fr;
+  }
+
+  .dvd-row-actions {
+    flex-direction: row;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+
+  .dvd-small-button {
+    flex: 1 1 112px;
+    min-height: 44px;
+    padding: 6px 10px;
+    width: auto;
+  }
+
+  .dvd-modal {
+    max-height: 78vh;
+  }
+
+  .dvd-modal input,
+  .dvd-modal textarea,
+  .dvd-search-input,
+  .dvd-capture-box {
+    font-size: 16px;
+  }
+
+  .dvd-modal input,
+  .dvd-search-input {
+    min-height: 44px;
+  }
+
+  .dvd-capture-box {
+    min-height: 220px;
+  }
+
+  .dvd-picker-results {
+    max-height: 50vh;
+  }
+
+  .dvd-picker-item {
+    padding: 12px;
+  }
+
+  .dvd-project-header {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .dvd-modal-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .dvd-modal-actions button {
+    min-height: 44px;
+    width: 100%;
+  }
+}
+
+@media (max-width: 420px) {
+  .dvd-actions,
+  .dvd-modal-actions {
+    grid-template-columns: 1fr;
+  }
+
+  .dvd-small-button {
+    flex-basis: 100%;
+  }
 }
