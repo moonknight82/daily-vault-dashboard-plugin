@@ -1,7 +1,7 @@
 {
   "id": "daily-vault-dashboard",
   "name": "Daily Vault Dashboard",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "minAppVersion": "1.5.0",
   "description": "A daily dashboard, quick fleeting note capture, and note routing cockpit for keeping a PARA-style vault tidy.",
   "author": "Thiago + Codex",

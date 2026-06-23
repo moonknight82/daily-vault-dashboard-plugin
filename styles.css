@@ -99,19 +99,21 @@
 .dvd-list-item {
   align-items: flex-start;
   border-top: 1px solid var(--dvd-border);
-  display: flex;
-  gap: 8px;
-  justify-content: space-between;
+  display: grid;
+  gap: 12px;
+  grid-template-columns: minmax(50%, 1fr) max-content;
   min-width: 0;
   padding-top: 8px;
 }
 
 .dvd-row-actions {
+  align-items: stretch;
   display: flex;
   flex: 0 0 auto;
-  flex-wrap: wrap;
-  gap: 4px;
-  justify-content: flex-end;
+  flex-direction: column;
+  gap: 6px;
+  justify-content: flex-start;
+  min-width: 92px;
 }
 
 .dvd-list-item:first-child {
@@ -121,6 +123,7 @@
 
 .dvd-list-main {
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .dvd-list-main a {
@@ -138,6 +141,23 @@
   flex: 0 0 auto;
   font-size: 12px;
   padding: 2px 8px;
+  width: 100%;
+}
+
+@media (max-width: 520px) {
+  .dvd-list-item {
+    grid-template-columns: 1fr;
+  }
+
+  .dvd-row-actions {
+    flex-direction: row;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+
+  .dvd-small-button {
+    width: auto;
+  }
 }
 
 .dvd-modal .setting-item {
