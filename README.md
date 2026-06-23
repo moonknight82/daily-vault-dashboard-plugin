@@ -38,28 +38,46 @@ Then reload Obsidian and enable **Daily Vault Dashboard** from Community Plugins
 - Adds explicit fleeting-note promotions to working note, project note, and evergreen seed.
 - Adds `Show MOC Suggestions`.
 - Adds Metadata Doctor checks against the editable tag registry path.
+- Prefixes commands with `Daily Dashboard:` in the command palette.
+- Adds template routes for fleeting, working, evergreen, and project note bodies.
+- Adds `Daily Dashboard: Undo Last Plugin Action` for metadata fixes, source links, and MOC additions.
+- Adds `Daily Dashboard: Route Source Intelligently`.
 
 ## Commands
 
-- `Open Daily Vault Dashboard`
-- `Quick Capture Fleeting Note`
-- `Route Current Note`
-- `Create Working Note From Source`
-- `Promote Working Note To Evergreen`
-- `Link Source To Existing Note`
-- `Show Unprocessed / Unconnected Sources`
-- `Show New Clipper Captures`
-- `Show Metadata Doctor`
-- `Show Project Cockpit`
-- `Show MOC Suggestions`
-- `Attach Current Note To Project`
-- `Promote Fleeting Note To Working Note`
-- `Promote Fleeting Note To Project Note`
-- `Promote Fleeting Note To Evergreen Seed`
-- `Show Recent Plugin Actions`
-- `Undo Last Route`
-- `Create Missing Route Folders`
-- `Open Obsidian Clipper Handoff`
+- `Daily Dashboard: Open Dashboard`
+- `Daily Dashboard: Quick Capture Fleeting Note`
+- `Daily Dashboard: Route Current Note`
+- `Daily Dashboard: Create Working Note From Source`
+- `Daily Dashboard: Promote Working Note To Evergreen`
+- `Daily Dashboard: Link Source To Existing Note`
+- `Daily Dashboard: Show Unprocessed / Unconnected Sources`
+- `Daily Dashboard: Show New Clipper Captures`
+- `Daily Dashboard: Show Metadata Doctor`
+- `Daily Dashboard: Show Project Cockpit`
+- `Daily Dashboard: Show MOC Suggestions`
+- `Daily Dashboard: Route Source Intelligently`
+- `Daily Dashboard: Attach Current Note To Project`
+- `Daily Dashboard: Promote Fleeting Note To Working Note`
+- `Daily Dashboard: Promote Fleeting Note To Project Note`
+- `Daily Dashboard: Promote Fleeting Note To Evergreen Seed`
+- `Daily Dashboard: Show Recent Plugin Actions`
+- `Daily Dashboard: Undo Last Route`
+- `Daily Dashboard: Undo Last Plugin Action`
+- `Daily Dashboard: Create Missing Route Folders`
+- `Daily Dashboard: Open Obsidian Clipper Handoff`
+
+## Source-Specific Routing
+
+`Route Source Intelligently` chooses a destination from the route settings by looking at the note path, source type, category, and URL metadata.
+
+Current defaults:
+
+- Readwise articles -> `Sources/Readwise/Articles`
+- Readwise books -> `Sources/Readwise/Books`
+- Readwise tweets -> `Sources/Readwise/Tweets`
+- MusicBrainz, Last.fm, or album-like sources -> `Sources/Albums`
+- Other web captures -> `Sources/Clippings`
 
 ## Default Fleeting Note Frontmatter
 
@@ -74,6 +92,6 @@ tags: []
 
 ## Likely Next Steps
 
-- Add richer source-specific routing defaults.
 - Add deeper MOC creation workflows.
-- Expand undo coverage beyond route actions.
+- Expand undo coverage for creates and promotions.
+- Add tests/linting if the plugin grows beyond a single-file build.

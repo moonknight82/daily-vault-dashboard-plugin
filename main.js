@@ -24,10 +24,17 @@ const DEFAULT_ROUTES = {
   sources: "Sources",
   "source:article": "Sources/Clippings",
   "source:album": "Sources/Albums",
+  "source:readwise-article": "Sources/Readwise/Articles",
+  "source:readwise-book": "Sources/Readwise/Books",
+  "source:readwise-tweet": "Sources/Readwise/Tweets",
   projects: "01.Projects",
   areas: "02.Areas",
   resources: "03.Resources",
   "tag-registry": "05.Notes/Tag Registry.md",
+  "template:fleeting": "Templates/Fleeting_Template.md",
+  "template:working-note": "",
+  "template:evergreen": "Templates/Kepano_Templates/Evergreen Template.md",
+  "template:project": "Templates/Kepano_Templates/Project Template.md",
   archive: "04.Archive"
 };
 
@@ -54,19 +61,19 @@ module.exports = class DailyVaultDashboardPlugin extends Plugin {
 
     this.addCommand({
       id: "open-daily-vault-dashboard",
-      name: "Open Daily Vault Dashboard",
+      name: "Daily Dashboard: Open Dashboard",
       callback: () => this.activateDashboard()
     });
 
     this.addCommand({
       id: "quick-capture-fleeting-note",
-      name: "Quick Capture Fleeting Note",
+      name: "Daily Dashboard: Quick Capture Fleeting Note",
       callback: () => new QuickCaptureModal(this.app, this).open()
     });
 
     this.addCommand({
       id: "create-working-note-from-source",
-      name: "Create Working Note From Source",
+      name: "Daily Dashboard: Create Working Note From Source",
       checkCallback: (checking) => {
         const file = this.getActiveMarkdownFile();
         if (!file || !this.isSourceFile(file)) return false;
@@ -77,7 +84,7 @@ module.exports = class DailyVaultDashboardPlugin extends Plugin {
 
     this.addCommand({
       id: "promote-working-note-to-evergreen",
-      name: "Promote Working Note To Evergreen",
+      name: "Daily Dashboard: Promote Working Note To Evergreen",
       checkCallback: (checking) => {
         const file = this.getActiveMarkdownFile();
         if (!file || !this.isWorkingNoteFile(file)) return false;
@@ -88,7 +95,7 @@ module.exports = class DailyVaultDashboardPlugin extends Plugin {
 
     this.addCommand({
       id: "route-current-note",
-      name: "Route Current Note",
+      name: "Daily Dashboard: Route Current Note",
       checkCallback: (checking) => {
         const file = this.getActiveMarkdownFile();
         if (!file) return false;
@@ -99,13 +106,13 @@ module.exports = class DailyVaultDashboardPlugin extends Plugin {
 
     this.addCommand({
       id: "show-unprocessed-unconnected-sources",
-      name: "Show Unprocessed / Unconnected Sources",
+      name: "Daily Dashboard: Show Unprocessed / Unconnected Sources",
       callback: () => new SourcePipelineModal(this.app, this).open()
     });
 
     this.addCommand({
       id: "link-source-to-existing-note",
-      name: "Link Source To Existing Note",
+      name: "Daily Dashboard: Link Source To Existing Note",
       checkCallback: (checking) => {
         const file = this.getActiveMarkdownFile();
         if (!file || !this.isSourceFile(file)) return false;
@@ -115,32 +122,43 @@ module.exports = class DailyVaultDashboardPlugin extends Plugin {
     });
 
     this.addCommand({
+      id: "route-source-intelligently",
+      name: "Daily Dashboard: Route Source Intelligently",
+      checkCallback: (checking) => {
+        const file = this.getActiveMarkdownFile();
+        if (!file) return false;
+        if (!checking) this.routeSourceIntelligently(file);
+        return true;
+      }
+    });
+
+    this.addCommand({
       id: "show-new-clipper-captures",
-      name: "Show New Clipper Captures",
+      name: "Daily Dashboard: Show New Clipper Captures",
       callback: () => new ClipperCapturesModal(this.app, this).open()
     });
 
     this.addCommand({
       id: "show-metadata-doctor",
-      name: "Show Metadata Doctor",
+      name: "Daily Dashboard: Show Metadata Doctor",
       callback: () => new MetadataDoctorModal(this.app, this).open()
     });
 
     this.addCommand({
       id: "show-project-cockpit",
-      name: "Show Project Cockpit",
+      name: "Daily Dashboard: Show Project Cockpit",
       callback: () => new ProjectCockpitModal(this.app, this).open()
     });
 
     this.addCommand({
       id: "show-moc-suggestions",
-      name: "Show MOC Suggestions",
+      name: "Daily Dashboard: Show MOC Suggestions",
       callback: () => new MocSuggestionsModal(this.app, this).open()
     });
 
     this.addCommand({
       id: "attach-current-note-to-project",
-      name: "Attach Current Note To Project",
+      name: "Daily Dashboard: Attach Current Note To Project",
       checkCallback: (checking) => {
         const file = this.getActiveMarkdownFile();
         if (!file) return false;
@@ -151,7 +169,7 @@ module.exports = class DailyVaultDashboardPlugin extends Plugin {
 
     this.addCommand({
       id: "promote-fleeting-note-to-working-note",
-      name: "Promote Fleeting Note To Working Note",
+      name: "Daily Dashboard: Promote Fleeting Note To Working Note",
       checkCallback: (checking) => {
         const file = this.getActiveMarkdownFile();
         if (!file || !this.isFleetingFile(file)) return false;
@@ -162,7 +180,7 @@ module.exports = class DailyVaultDashboardPlugin extends Plugin {
 
     this.addCommand({
       id: "promote-fleeting-note-to-project-note",
-      name: "Promote Fleeting Note To Project Note",
+      name: "Daily Dashboard: Promote Fleeting Note To Project Note",
       checkCallback: (checking) => {
         const file = this.getActiveMarkdownFile();
         if (!file || !this.isFleetingFile(file)) return false;
@@ -173,7 +191,7 @@ module.exports = class DailyVaultDashboardPlugin extends Plugin {
 
     this.addCommand({
       id: "promote-fleeting-note-to-evergreen-seed",
-      name: "Promote Fleeting Note To Evergreen Seed",
+      name: "Daily Dashboard: Promote Fleeting Note To Evergreen Seed",
       checkCallback: (checking) => {
         const file = this.getActiveMarkdownFile();
         if (!file || !this.isFleetingFile(file)) return false;
@@ -184,25 +202,31 @@ module.exports = class DailyVaultDashboardPlugin extends Plugin {
 
     this.addCommand({
       id: "show-recent-plugin-actions",
-      name: "Show Recent Plugin Actions",
+      name: "Daily Dashboard: Show Recent Plugin Actions",
       callback: () => new ActionLogModal(this.app, this).open()
     });
 
     this.addCommand({
       id: "undo-last-route",
-      name: "Undo Last Route",
+      name: "Daily Dashboard: Undo Last Route",
       callback: () => this.undoLastRoute()
     });
 
     this.addCommand({
+      id: "undo-last-plugin-action",
+      name: "Daily Dashboard: Undo Last Plugin Action",
+      callback: () => this.undoLastPluginAction()
+    });
+
+    this.addCommand({
       id: "create-missing-route-folders",
-      name: "Create Missing Route Folders",
+      name: "Daily Dashboard: Create Missing Route Folders",
       callback: () => this.createMissingRouteFolders()
     });
 
     this.addCommand({
       id: "open-obsidian-clipper-handoff",
-      name: "Open Obsidian Clipper Handoff",
+      name: "Daily Dashboard: Open Obsidian Clipper Handoff",
       callback: () => this.openClipperHandoff()
     });
 
@@ -383,6 +407,98 @@ module.exports = class DailyVaultDashboardPlugin extends Plugin {
     new Notice("Last route undone.");
   }
 
+  async undoLastPluginAction() {
+    const action = (this.settings.actionLog || []).find((entry) => !entry.undone && this.canUndoAction(entry));
+    if (!action) {
+      new Notice("No undoable plugin action found.");
+      return;
+    }
+
+    try {
+      if (action.action === "route") {
+        await this.undoRouteAction(action);
+      } else if (action.action === "update-frontmatter" || action.action === "append-section") {
+        await this.undoFrontmatterOrBodyAction(action);
+      } else if (action.action === "link-source" || action.action === "update-moc") {
+        await this.undoBodySnapshotAction(action);
+      } else {
+        new Notice("That action type is not undoable yet.");
+        return;
+      }
+    } catch (error) {
+      console.error(error);
+      new Notice(`Undo failed: ${error.message}`);
+      return;
+    }
+
+    action.undone = true;
+    await this.logAction({
+      action: "undo-action",
+      command: "Daily Dashboard: Undo Last Plugin Action",
+      sourcePath: action.destinationPath || action.sourcePath,
+      relatedActionId: action.id
+    });
+    new Notice("Last plugin action undone.");
+  }
+
+  canUndoAction(action) {
+    return ["route", "update-frontmatter", "append-section", "link-source", "update-moc"].includes(action.action);
+  }
+
+  async undoRouteAction(action) {
+    const currentFile = this.app.vault.getAbstractFileByPath(action.destinationPath);
+    if (!(currentFile instanceof TFile)) throw new Error("Routed file was not found.");
+    if (this.app.vault.getAbstractFileByPath(action.sourcePath)) throw new Error("Original path already exists.");
+
+    const sourceFolder = parentPath(action.sourcePath);
+    if (sourceFolder && !(await this.ensureFolderForAction(sourceFolder, "Undo route action"))) return;
+    await this.app.fileManager.renameFile(currentFile, action.sourcePath);
+    const restoredFile = this.app.vault.getAbstractFileByPath(action.sourcePath);
+    if (restoredFile instanceof TFile && action.frontmatterBefore) {
+      await this.replaceFrontmatter(restoredFile, action.frontmatterBefore);
+    }
+  }
+
+  async undoFrontmatterOrBodyAction(action) {
+    const path = action.destinationPath || action.sourcePath;
+    const file = this.app.vault.getAbstractFileByPath(path);
+    if (!(file instanceof TFile)) throw new Error("Action file was not found.");
+    if (action.bodyBefore !== undefined) {
+      await this.app.vault.modify(file, action.bodyBefore);
+    }
+    if (action.frontmatterBefore) {
+      await this.replaceFrontmatter(file, action.frontmatterBefore);
+    }
+  }
+
+  async undoBodySnapshotAction(action) {
+    const snapshots = action.bodySnapshotsBefore || {};
+    for (const [path, body] of Object.entries(snapshots)) {
+      const file = this.app.vault.getAbstractFileByPath(path);
+      if (file instanceof TFile) await this.app.vault.modify(file, body);
+    }
+
+    const frontmatterSnapshots = action.frontmatterSnapshotsBefore || {};
+    for (const [path, frontmatter] of Object.entries(frontmatterSnapshots)) {
+      const file = this.app.vault.getAbstractFileByPath(path);
+      if (file instanceof TFile) await this.replaceFrontmatter(file, frontmatter);
+    }
+  }
+
+  async getTemplateBody(routeKey) {
+    const templatePath = this.getRoute(routeKey);
+    if (!templatePath) return "";
+    const file = this.app.vault.getAbstractFileByPath(templatePath);
+    if (!(file instanceof TFile)) return "";
+    const content = await this.app.vault.cachedRead(file);
+    return stripFrontmatter(content).trim();
+  }
+
+  async templateOrFallback(routeKey, fallback, replacements = {}) {
+    const template = await this.getTemplateBody(routeKey);
+    return interpolateTemplate(template || fallback, replacements).trim();
+  }
+
   async createFleetingNote({ title, body, project, area }) {
     const created = new Date();
     const date = formatDate(created);
@@ -394,6 +510,12 @@ module.exports = class DailyVaultDashboardPlugin extends Plugin {
     let path = normalizePath(`${folder}/${date} ${time} - ${safeTitle}.md`);
     path = await this.nextAvailablePath(path);
 
+    const bodyTemplate = await this.templateOrFallback("template:fleeting", "{{body}}", {
+      title: safeTitle,
+      body: body.trim(),
+      created: created.toISOString()
+    });
+
     const content = [
       "---",
       "type: fleeting",
@@ -404,7 +526,7 @@ module.exports = class DailyVaultDashboardPlugin extends Plugin {
       "tags: []",
       "---",
       "",
-      body.trim(),
+      bodyTemplate || body.trim(),
       ""
     ].join("\n");
 
@@ -692,6 +814,7 @@ module.exports = class DailyVaultDashboardPlugin extends Plugin {
 
   async addSuggestionToMoc(suggestion, targetMoc) {
     const before = this.getFrontmatter(targetMoc);
+    const bodyBefore = await this.app.vault.read(targetMoc);
     const link = obsidianLink(suggestion.file);
     await this.appendLineIfMissing(targetMoc, link, [
       "",
@@ -708,7 +831,13 @@ module.exports = class DailyVaultDashboardPlugin extends Plugin {
       destinationPath: targetMoc.path,
       linksAdded: [link],
       frontmatterBefore: before,
-      frontmatterAfter: this.getFrontmatter(targetMoc)
+      frontmatterAfter: this.getFrontmatter(targetMoc),
+      bodySnapshotsBefore: {
+        [targetMoc.path]: bodyBefore
+      },
+      frontmatterSnapshotsBefore: {
+        [targetMoc.path]: before
+      }
     });
     new Notice(`Added ${suggestion.file.basename} to ${targetMoc.basename}.`);
   }
@@ -860,17 +989,7 @@ module.exports = class DailyVaultDashboardPlugin extends Plugin {
     const safeTitle = sanitizeFileName(`${sourceFile.basename} - Working Note`);
     const destinationPath = await this.nextAvailablePath(normalizePath(`${workingFolder}/${safeTitle}.md`));
 
-    const content = [
-      "---",
-      "type: working-note",
-      "status: working",
-      `created: ${created}`,
-      `source: ${quoteYaml(sourceLink)}`,
-      `source_title: ${quoteYaml(sourceFile.basename)}`,
-      sourceUrl ? `source_url: ${quoteYaml(sourceUrl)}` : "source_url:",
-      "tags: []",
-      "---",
-      "",
+    const fallbackBody = [
       `# ${sourceFile.basename} - Working Note`,
       "",
       `Source: ${sourceLink}`,
@@ -885,6 +1004,28 @@ module.exports = class DailyVaultDashboardPlugin extends Plugin {
       "## Possible Evergreen Notes",
       "",
       "## Next Step",
+      ""
+    ].join("\n");
+
+    const body = await this.templateOrFallback("template:working-note", fallbackBody, {
+      title: `${sourceFile.basename} - Working Note`,
+      source: sourceLink,
+      source_url: sourceUrl,
+      created
+    });
+
+    const content = [
+      "---",
+      "type: working-note",
+      "status: working",
+      `created: ${created}`,
+      `source: ${quoteYaml(sourceLink)}`,
+      `source_title: ${quoteYaml(sourceFile.basename)}`,
+      sourceUrl ? `source_url: ${quoteYaml(sourceUrl)}` : "source_url:",
+      "tags: []",
+      "---",
+      "",
+      body,
       ""
     ].join("\n");
 
@@ -927,17 +1068,7 @@ module.exports = class DailyVaultDashboardPlugin extends Plugin {
     const safeTitle = sanitizeFileName(title);
     const destinationPath = await this.nextAvailablePath(normalizePath(`${evergreenFolder}/${safeTitle}.md`));
 
-    const content = [
-      "---",
-      "type: evergreen",
-      "status: active",
-      `created: ${created}`,
-      `working_note: ${quoteYaml(workingLink)}`,
-      sourceValue ? `source: ${quoteYaml(sourceValue)}` : "source:",
-      "tags:",
-      "  - second-brain/evergreen",
-      "---",
-      "",
+    const fallbackBody = [
       `# ${title}`,
       "",
       "## Claim",
@@ -955,6 +1086,28 @@ module.exports = class DailyVaultDashboardPlugin extends Plugin {
       "",
       `- Working note: ${workingLink}`,
       sourceValue ? `- Source: ${sourceValue}` : "",
+      ""
+    ].join("\n");
+
+    const body = await this.templateOrFallback("template:evergreen", fallbackBody, {
+      title,
+      working_note: workingLink,
+      source: sourceValue,
+      created
+    });
+
+    const content = [
+      "---",
+      "type: evergreen",
+      "status: active",
+      `created: ${created}`,
+      `working_note: ${quoteYaml(workingLink)}`,
+      sourceValue ? `source: ${quoteYaml(sourceValue)}` : "source:",
+      "tags:",
+      "  - second-brain/evergreen",
+      "---",
+      "",
+      body,
       ""
     ].join("\n");
 
@@ -1052,13 +1205,18 @@ module.exports = class DailyVaultDashboardPlugin extends Plugin {
     const destination = await this.routeFile(file, "working-note", "", "working-note", "working");
     if (!(destination instanceof TFile)) return null;
 
-    await this.appendSectionsIfMissing(destination, [
-      "## Summary",
-      "## Interesting Points",
-      "## Questions",
-      "## Possible Evergreen Notes",
-      "## Next Step"
-    ]);
+    const templateBody = await this.getTemplateBody("template:working-note");
+    if (templateBody) {
+      await this.appendLineIfMissing(destination, "## Next Step", `\n${templateBody}\n`);
+    } else {
+      await this.appendSectionsIfMissing(destination, [
+        "## Summary",
+        "## Interesting Points",
+        "## Questions",
+        "## Possible Evergreen Notes",
+        "## Next Step"
+      ]);
+    }
     await this.logAction({
       action: "promote-fleeting",
       command: "Promote Fleeting Note To Working Note",
@@ -1093,6 +1251,7 @@ module.exports = class DailyVaultDashboardPlugin extends Plugin {
     if (!title) return null;
 
     const before = this.getFrontmatter(file);
+    const bodyBefore = await this.app.vault.read(file);
     const evergreenFolder = this.getRoute("evergreen");
     if (!(await this.ensureFolderForAction(evergreenFolder, "Promote Fleeting Note To Evergreen Seed"))) return null;
 
@@ -1101,12 +1260,17 @@ module.exports = class DailyVaultDashboardPlugin extends Plugin {
       status: "seed",
       promoted_from: "fleeting"
     });
-    await this.appendSectionsIfMissing(file, [
-      "## Claim",
-      "## Context",
-      "## Links",
-      "## Source Trail"
-    ]);
+    const templateBody = await this.getTemplateBody("template:evergreen");
+    if (templateBody) {
+      await this.appendLineIfMissing(file, "## Claim", `\n${templateBody}\n`);
+    } else {
+      await this.appendSectionsIfMissing(file, [
+        "## Claim",
+        "## Context",
+        "## Links",
+        "## Source Trail"
+      ]);
+    }
 
     const destinationPath = await this.nextAvailablePath(normalizePath(`${evergreenFolder}/${sanitizeFileName(title)}.md`));
     await this.app.fileManager.renameFile(file, destinationPath);
@@ -1120,7 +1284,8 @@ module.exports = class DailyVaultDashboardPlugin extends Plugin {
       destinationPath,
       frontmatterBefore: before,
       frontmatterChanges: { type: "evergreen", status: "seed", promoted_from: "fleeting" },
-      frontmatterAfter: this.getFrontmatter(destination)
+      frontmatterAfter: this.getFrontmatter(destination),
+      bodyBefore
     });
     new Notice("Fleeting note promoted to evergreen seed.");
     await this.app.workspace.getLeaf(false).openFile(destination);
@@ -1170,6 +1335,8 @@ module.exports = class DailyVaultDashboardPlugin extends Plugin {
   async linkSourceToNote(sourceFile, targetFile, markProcessed) {
     const sourceBefore = this.getFrontmatter(sourceFile);
     const targetBefore = this.getFrontmatter(targetFile);
+    const sourceBodyBefore = await this.app.vault.read(sourceFile);
+    const targetBodyBefore = await this.app.vault.read(targetFile);
     const sourceLink = obsidianLink(sourceFile);
     const targetLink = obsidianLink(targetFile);
 
@@ -1203,7 +1370,15 @@ module.exports = class DailyVaultDashboardPlugin extends Plugin {
       frontmatterChanges: sourceChanges,
       frontmatterAfter: this.getFrontmatter(sourceFile),
       targetFrontmatterBefore: targetBefore,
-      targetFrontmatterAfter: this.getFrontmatter(targetFile)
+      targetFrontmatterAfter: this.getFrontmatter(targetFile),
+      bodySnapshotsBefore: {
+        [sourceFile.path]: sourceBodyBefore,
+        [targetFile.path]: targetBodyBefore
+      },
+      frontmatterSnapshotsBefore: {
+        [sourceFile.path]: sourceBefore,
+        [targetFile.path]: targetBefore
+      }
     });
 
     new Notice("Source linked to existing note.");
@@ -1227,14 +1402,7 @@ module.exports = class DailyVaultDashboardPlugin extends Plugin {
   }
 
   async moveClipperCaptureToSources(file) {
-    const sourceFolder = this.getRoute("source:article") || this.getRoute("sources");
-    const destination = await this.routeFile(file, "source", sourceFolderRelativeName(this.getRoute("sources"), sourceFolder), "source", "unprocessed");
-    if (destination instanceof TFile) {
-      await this.upsertFrontmatter(destination, {
-        source_type: "article"
-      });
-    }
-    return destination;
+    return this.routeSourceIntelligently(file);
   }
 
   async applyMetadataFix(issue) {
@@ -1245,6 +1413,7 @@ module.exports = class DailyVaultDashboardPlugin extends Plugin {
     }
 
     const before = this.getFrontmatter(file);
+    const bodyBefore = await this.app.vault.read(file);
     let action = "update-frontmatter";
     let destinationPath = file.path;
     let changes = {};
@@ -1302,7 +1471,8 @@ module.exports = class DailyVaultDashboardPlugin extends Plugin {
       destinationPath,
       frontmatterBefore: before,
       frontmatterChanges: changes,
-      frontmatterAfter: this.getFrontmatter(file)
+      frontmatterAfter: this.getFrontmatter(file),
+      bodyBefore
     });
     new Notice("Metadata fix applied.");
     return file;
@@ -1335,6 +1505,27 @@ module.exports = class DailyVaultDashboardPlugin extends Plugin {
     return "article";
   }
 
+  inferSourceRouteKeyForFile(file) {
+    const fm = this.getFrontmatter(file);
+    const path = file.path.toLowerCase();
+    const category = String(fm.category || fm.source_type || "").toLowerCase();
+    const url = String(fm.url || fm.URL || fm.source || "").toLowerCase();
+
+    if (path.includes("/readwise/books/") || category.includes("book")) return "source:readwise-book";
+    if (path.includes("/readwise/tweets/") || category.includes("tweet")) return "source:readwise-tweet";
+    if (path.includes("/readwise/articles/") || category.includes("article")) return "source:readwise-article";
+    if (path.includes("/albums/") || category.includes("album") || url.includes("musicbrainz.org") || url.includes("last.fm")) return "source:album";
+    return "source:article";
+  }
+
+  async routeSourceIntelligently(file) {
+    const routeKey = this.inferSourceRouteKeyForFile(file);
+    const targetFolder = this.getRoute(routeKey);
+    const targetName = sourceFolderRelativeName(this.getRoute("sources"), targetFolder);
+    const sourceType = this.inferSourceTypeForFile(file);
+    return this.routeFile(file, "source", targetName, "source", this.getFrontmatter(file).status || "unprocessed", { source_type: sourceType });
+  }
+
   openClipperHandoff() {
     const commandIds = [
       "obsidian-clipper:copy-bookmarklet-address",
@@ -1351,7 +1542,7 @@ module.exports = class DailyVaultDashboardPlugin extends Plugin {
     this.app.commands.executeCommandById(commandId);
   }
 
-  async routeFile(file, targetKind, targetName, typeValue, statusValue) {
+  async routeFile(file, targetKind, targetName, typeValue, statusValue, extraFrontmatter = {}) {
     const sourcePath = file.path;
     const frontmatterBefore = this.getFrontmatter(file);
     const targetFolder = this.getTargetFolder(targetKind, targetName);
@@ -1362,7 +1553,8 @@ module.exports = class DailyVaultDashboardPlugin extends Plugin {
       type: typeValue,
       status: statusValue,
       project: targetKind === "project" ? targetName : undefined,
-      area: targetKind === "area" ? targetName : undefined
+      area: targetKind === "area" ? targetName : undefined,
+      ...extraFrontmatter
     };
     await this.upsertFrontmatter(file, frontmatterChanges);
 
@@ -1592,6 +1784,12 @@ class DailyDashboardView extends ItemView {
           const linkExisting = actions.createEl("button", { cls: "dvd-small-button", text: "Link" });
           linkExisting.addEventListener("click", async () => {
             await this.plugin.linkSourceToExistingNote(row.file);
+            await this.refresh();
+          });
+
+          const smartRoute = actions.createEl("button", { cls: "dvd-small-button", text: "Smart Route" });
+          smartRoute.addEventListener("click", async () => {
+            await this.plugin.routeSourceIntelligently(row.file);
             await this.refresh();
           });
         }
@@ -1894,6 +2092,12 @@ class SourcePipelineModal extends Modal {
       const linkExisting = actions.createEl("button", { cls: "dvd-small-button", text: "Link" });
       linkExisting.addEventListener("click", async () => {
         await this.plugin.linkSourceToExistingNote(row.file);
+        await this.onOpen();
+      });
+
+      const smartRoute = actions.createEl("button", { cls: "dvd-small-button", text: "Smart Route" });
+      smartRoute.addEventListener("click", async () => {
+        await this.plugin.routeSourceIntelligently(row.file);
         await this.onOpen();
       });
     }
@@ -2398,11 +2602,20 @@ class DailyDashboardSettingTab extends PluginSettingTab {
     this.routeSetting(containerEl, "Sources", "sources");
     this.routeSetting(containerEl, "Article sources", "source:article");
     this.routeSetting(containerEl, "Album sources", "source:album");
+    this.routeSetting(containerEl, "Readwise article sources", "source:readwise-article");
+    this.routeSetting(containerEl, "Readwise book sources", "source:readwise-book");
+    this.routeSetting(containerEl, "Readwise tweet sources", "source:readwise-tweet");
     this.routeSetting(containerEl, "Projects", "projects");
     this.routeSetting(containerEl, "Areas", "areas");
     this.routeSetting(containerEl, "Resources", "resources");
     this.routeSetting(containerEl, "Tag registry", "tag-registry");
     this.routeSetting(containerEl, "Archive", "archive");
+
+    containerEl.createEl("h3", { text: "Templates" });
+    this.routeSetting(containerEl, "Fleeting template", "template:fleeting");
+    this.routeSetting(containerEl, "Working note template", "template:working-note");
+    this.routeSetting(containerEl, "Evergreen template", "template:evergreen");
+    this.routeSetting(containerEl, "Project template", "template:project");
 
     new Setting(containerEl)
       .setName("Open dashboard on startup")
@@ -2475,6 +2688,17 @@ function clonePlainObject(value) {
   } catch (error) {
     return Object.assign({}, value || {});
   }
+}
+
+function stripFrontmatter(content) {
+  return String(content || "").replace(/^---\n[\s\S]*?\n---\n?/, "");
+}
+
+function interpolateTemplate(content, replacements) {
+  return String(content || "").replace(/\{\{([^}]+)\}\}/g, (match, key) => {
+    const normalizedKey = key.trim();
+    return replacements[normalizedKey] !== undefined ? String(replacements[normalizedKey]) : match;
+  });
 }
 
 function ageInDays(timestamp) {
