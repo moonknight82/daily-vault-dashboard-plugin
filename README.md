@@ -74,7 +74,6 @@ tags: []
 
 ## Likely Next Steps
 
-- Add source-specific routing defaults such as `Sources/Clippings`.
 - Add richer source-specific routing defaults.
 - Add deeper MOC creation workflows.
 - Expand undo coverage beyond route actions.

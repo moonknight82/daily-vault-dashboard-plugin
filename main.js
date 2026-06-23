@@ -574,7 +574,9 @@ module.exports = class DailyVaultDashboardPlugin extends Plugin {
 
     const content = await this.app.vault.cachedRead(registryFile);
     const tags = new Set();
-    for (const match of content.matchAll(/`([^`\n]+)`/g)) {
+    for (const line of content.split("\n")) {
+      const match = line.trim().match(/^-\s+`([^`\n]+)`(?::|\s*$)/);
+      if (!match) continue;
       const tag = normalizeTag(match[1]);
       if (tag && !tag.includes(" ")) tags.add(tag);
     }
